@@ -1,0 +1,55 @@
+<!-- templates/pensiones/cola.html -->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Cola de pensiones</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem; background: #f8fafc; color: #1e293b; }
+    h1 { color: #1e3a8a; }
+    .nav { margin-bottom: 1.5rem; }
+    .nav a { color: #2563eb; text-decoration: none; margin-right: 1.2rem; font-weight: 600; }
+    table { width: 100%; max-width: 800px; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    th, td { padding: 12px 16px; text-align: left; border: 1px solid #e2e8f0; }
+    th { background: #1e3a8a; color: white; }
+    tr:nth-child(even) { background-color: #f1f5f9; }
+    .badge { background: #dc2626; color: white; padding: 4px 10px; border-radius: 9999px; font-weight: bold; font-size: 0.9em; }
+    .badge-ok { background: #16a34a; }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <a href="/pensiones/nuevo/">+ Registrar Nueva Solicitud</a>
+    <a href="/admin/">Panel Admin Django →</a>
+  </div>
+
+  <h1>Solicitudes en revisión</h1>
+  <table border="1">
+    <thead>
+      <tr>
+        <th>Solicitante</th>
+        <th>Tipo</th>
+        <th>Días de espera</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for solicitud, dias in lista %}
+        <tr>
+          <td><strong>{{ solicitud.solicitante.nombre }}</strong><br><small style="color:#64748b;">CURP: {{ solicitud.solicitante.curp }}</small></td>
+          <td>{{ solicitud.tipo }}</td>
+          <td>
+            <span class="badge {% if dias < 15 %}badge-ok{% endif %}">
+              {{ dias }} días
+            </span>
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="3">No hay solicitudes en estado 'En revisión'.</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>
+

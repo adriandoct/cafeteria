@@ -198,7 +198,9 @@ def menu_cliente(request):
     if perfil:
         pedidos_recientes = Pedido.objects.filter(cliente=perfil).order_by('-creado_en')[:5]
     elif 'ultimo_pedido_id' in request.session:
-        pedidos_recientes = Pedido.objects.filter(id=request.session['ultimo_pedido_id'])
+        ult_id = str(request.session['ultimo_pedido_id'])
+        if ult_id.isdigit():
+            pedidos_recientes = Pedido.objects.filter(id=int(ult_id))
 
     user_role = get_user_role(request.user)
 
@@ -299,8 +301,8 @@ def pantalla_kds(request):
     """
     user_role = get_user_role(request.user)
 
-    # Órdenes activas en cocina o mostrador
-    ordenes_activas = Pedido.objects.filter(
+    # Órdenes activas en cocina o mostrador con prefetch de sus ítems
+    ordenes_activas = Pedido.objects.prefetch_related('detalles').filter(
         estado__in=['PAID', 'IN_PREPARATION', 'READY_FOR_PICKUP']
     ).order_by('creado_en')
 
@@ -352,7 +354,9 @@ def admin_dashboard(request):
     perfil = get_current_perfil(request.user)
 
     # Métricas financieras y de impacto
-    pedidos_completados = Pedido.objects.filter(estado__in=['PAID', 'IN_PREPARATION', 'READY_FOR_PICKUP', 'DELIVERED'])
+    pedidos_completados = Pedido.objects.select_related('pago').filter(
+        estado__in=['PAID', 'IN_PREPARATION', 'READY_FOR_PICKUP', 'DELIVERED']
+    )
     
     total_facturado = sum(p.total for p in pedidos_completados) or Decimal('0.00')
     total_mp = sum(p.total for p in pedidos_completados if p.pago and p.pago.metodo_pago != 'EFECTIVO_CAJA') or Decimal('0.00')
@@ -399,7 +403,7 @@ def api_crear_pedido_cliente(request):
     Endpoint para registrar un nuevo pedido desde la PWA Móvil del Estudiante/Docente:
     - Genera número de turno #URC-XXX.
     - Genera código PIN de retiro seguro (ej. PIN 412).
-    - Desacopla orden e ítems con composición inmutable (congelación de precios históricos).
+    - Registra orden e ítems en tablas relacionales ('orders', 'order_items', 'order_payments').
     - Asigna estado PENDING_PAYMENT listo para pago con Mercado Pago.
     """
     try:
@@ -424,7 +428,7 @@ def api_crear_pedido_cliente(request):
         # Código PIN de retiro seguro de 3 dígitos (ej. 412)
         codigo_pin = f"PIN-{random.randint(100, 999)}"
 
-        detalles_embebidos = []
+        detalles_items = []
         subtotal_acum = Decimal('0.00')
         max_tiempo_prep = 30
         tiene_cocina = False
@@ -435,7 +439,7 @@ def api_crear_pedido_cliente(request):
             cant = int(it.get('cantidad', 1))
             notas = it.get('notas', '').strip()
 
-            prod = Producto.objects.filter(id=p_id).first()
+            prod = Producto.objects.filter(id=p_id).first() if str(p_id).isdigit() else None
             if not prod:
                 continue
 
@@ -451,7 +455,7 @@ def api_crear_pedido_cliente(request):
             if prod.tiempo_prep > max_tiempo_prep:
                 max_tiempo_prep = prod.tiempo_prep
 
-            detalles_embebidos.append(
+            detalles_items.append(
                 DetalleItem(
                     producto_id=str(prod.id),
                     sku=prod.sku,
@@ -464,7 +468,7 @@ def api_crear_pedido_cliente(request):
                 )
             )
 
-        if not detalles_embebidos:
+        if not detalles_items:
             return JsonResponse({'success': False, 'error': 'No se encontraron productos válidos.'}, status=400)
 
         # Routing comanda
@@ -480,8 +484,8 @@ def api_crear_pedido_cliente(request):
         # Cliente perfil
         cliente_perfil = get_current_perfil(request.user) if request.user.is_authenticated else None
 
-        # Preparar subdocumento de pago inicial
-        pago_mp = PagoMercadoPago(
+        # Crear registro de pago inicial en tabla 'order_payments'
+        pago_mp = PagoMercadoPago.objects.create(
             mp_payment_id=f"MP-{timezone.now().strftime('%Y%m%d%H%M%S')}-{random.randint(10, 99)}",
             metodo_pago=metodo_pago_sel,
             estatus='PENDING',
@@ -495,7 +499,7 @@ def api_crear_pedido_cliente(request):
             codigo_pin=codigo_pin,
             estado='PENDING_PAYMENT',
             tipo_despacho=tipo_despacho,
-            items=detalles_embebidos,
+            items=detalles_items,
             subtotal=subtotal_acum,
             total=subtotal_acum,
             pago=pago_mp,
@@ -538,7 +542,7 @@ def api_webhook_mercadopago(request):
         mp_payment_id = data.get('mp_payment_id')
         status = data.get('status', 'approved').upper()
 
-        pedido = Pedido.objects.filter(id=order_id).first()
+        pedido = Pedido.objects.filter(id=int(order_id)).first() if order_id and str(order_id).isdigit() else None
         if not pedido and mp_payment_id:
             pedido = Pedido.objects.filter(pago__mp_payment_id=mp_payment_id).first()
 
@@ -546,12 +550,13 @@ def api_webhook_mercadopago(request):
             return JsonResponse({'success': False, 'error': 'Pedido no encontrado'}, status=404)
 
         if status in ['APPROVED', 'PAID']:
-            # 1. Actualizar estado del pago
+            # 1. Actualizar estado del pago en tabla 'order_payments'
             if pedido.pago:
                 pedido.pago.estatus = 'APPROVED'
                 pedido.pago.fecha_pago = timezone.now()
+                pedido.pago.save()
             else:
-                pedido.pago = PagoMercadoPago(
+                pedido.pago = PagoMercadoPago.objects.create(
                     mp_payment_id=mp_payment_id or f"MP-{timezone.now().strftime('%Y%m%d%H%M')}",
                     metodo_pago='QR_MERCADOPAGO',
                     estatus='APPROVED',
@@ -565,9 +570,10 @@ def api_webhook_mercadopago(request):
 
             # 3. Decrementar inventario transaccionalmente (Blindaje contra sobreventas)
             for it in pedido.items:
-                inv = Inventario.objects.filter(producto_id=it.producto_id).first()
-                if inv:
-                    inv.descontar(it.cantidad)
+                if str(it.producto_id).isdigit():
+                    inv = Inventario.objects.filter(producto_id=int(it.producto_id)).first()
+                    if inv:
+                        inv.descontar(it.cantidad)
 
             return JsonResponse({
                 'success': True,
@@ -580,6 +586,7 @@ def api_webhook_mercadopago(request):
         else:
             if pedido.pago:
                 pedido.pago.estatus = 'REJECTED'
+                pedido.pago.save()
             pedido.estado = 'CANCELLED'
             pedido.save()
             return JsonResponse({'success': True, 'mensaje': 'Pago rechazado.'})
@@ -622,7 +629,7 @@ def api_procesar_venta_mostrador(request):
         order_number = f"#URC-{num_base}"
         codigo_pin = f"PIN-{random.randint(100, 999)}"
 
-        detalles_embebidos = []
+        detalles_items = []
         subtotal_acum = Decimal('0.00')
         tiene_cocina = False
         tiene_mostrador = False
@@ -633,7 +640,7 @@ def api_procesar_venta_mostrador(request):
             cant = int(it.get('cantidad', 1))
             notas = it.get('notas', '').strip()
 
-            prod = Producto.objects.filter(id=p_id).first()
+            prod = Producto.objects.filter(id=p_id).first() if str(p_id).isdigit() else None
             if not prod:
                 continue
 
@@ -653,7 +660,7 @@ def api_procesar_venta_mostrador(request):
             else:
                 tiene_mostrador = True
 
-            detalles_embebidos.append(
+            detalles_items.append(
                 DetalleItem(
                     producto_id=str(prod.id),
                     sku=prod.sku,
@@ -681,7 +688,7 @@ def api_procesar_venta_mostrador(request):
         perfil_cajero = get_current_perfil(request.user)
 
         # Pago registrado en caja
-        pago_reg = PagoMercadoPago(
+        pago_reg = PagoMercadoPago.objects.create(
             mp_payment_id=f"POS-{timezone.now().strftime('%Y%m%d%H%M%S')}-{random.randint(10, 99)}",
             metodo_pago=metodo_pago,
             estatus='APPROVED',
@@ -696,7 +703,7 @@ def api_procesar_venta_mostrador(request):
             codigo_pin=codigo_pin,
             estado='PAID',  # Al ser cobrado en caja entra directo como pagado a la cola
             tipo_despacho=tipo_despacho,
-            items=detalles_embebidos,
+            items=detalles_items,
             subtotal=subtotal_acum,
             total=subtotal_acum,
             pago=pago_reg,
@@ -731,7 +738,7 @@ def api_actualizar_estado_kds(request):
         nuevo_estado = data.get('nuevo_estado')
         pin_ingresado = data.get('pin_ingresado', '').strip().upper()
 
-        pedido = Pedido.objects.filter(id=order_id).first()
+        pedido = Pedido.objects.filter(id=int(order_id)).first() if order_id and str(order_id).isdigit() else None
         if not pedido:
             return JsonResponse({'success': False, 'error': 'Pedido no encontrado'}, status=404)
 
@@ -873,7 +880,9 @@ def api_reabastecer_inventario(request):
 @require_GET
 def api_consultar_pedido(request, order_id):
     """Consulta en tiempo real el estatus y PIN de un pedido para la PWA del estudiante."""
-    pedido = Pedido.objects.filter(id=order_id).first()
+    pedido = None
+    if str(order_id).isdigit():
+        pedido = Pedido.objects.filter(id=int(order_id)).first()
     if not pedido:
         pedido = Pedido.objects.filter(order_number=order_id).first()
     if not pedido:

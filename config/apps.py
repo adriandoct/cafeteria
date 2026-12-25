@@ -3,13 +3,13 @@ from django.contrib.auth.apps import AuthConfig
 from django.contrib.contenttypes.apps import ContentTypesConfig
 
 
-class MongoAdminConfig(AdminConfig):
-    default_auto_field = "django_mongodb_backend.fields.ObjectIdAutoField"
+class SQLAdminConfig(AdminConfig):
+    default_auto_field = "django.db.models.BigAutoField"
 
 
-class MongoAuthConfig(AuthConfig):
-    default_auto_field = "django_mongodb_backend.fields.ObjectIdAutoField"
+class SQLAuthConfig(AuthConfig):
+    default_auto_field = "django.db.models.BigAutoField"
 
 
-class MongoContentTypesConfig(ContentTypesConfig):
-    default_auto_field = "django_mongodb_backend.fields.ObjectIdAutoField"
+class SQLContentTypesConfig(ContentTypesConfig):
+    default_auto_field = "django.db.models.BigAutoField"

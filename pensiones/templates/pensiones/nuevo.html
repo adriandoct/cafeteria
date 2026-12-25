@@ -1,0 +1,63 @@
+<!-- templates/pensiones/nuevo.html -->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Nueva Solicitud - Pensiones</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem; background: #f8fafc; color: #1e293b; }
+    h1 { color: #1e3a8a; }
+    .nav { margin-bottom: 1.5rem; }
+    .nav a { color: #2563eb; text-decoration: none; margin-right: 1.2rem; font-weight: 600; }
+    .box { background: white; border: 1px solid #e2e8f0; padding: 1.5rem; max-width: 600px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .form-group { margin-bottom: 1.2rem; }
+    label { display: block; font-weight: 600; margin-bottom: 0.4rem; }
+    select, input[type="text"] { width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    button { background: #2563eb; color: white; padding: 10px 18px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <a href="/pensiones/cola/">← Volver a Cola de Pensiones</a>
+  </div>
+
+  <div class="box">
+    <h1>Registrar Solicitud de Pensión</h1>
+    <form method="POST">
+      {% csrf_token %}
+      <div class="form-group">
+        <label for="solicitante_id">Solicitante:</label>
+        <select name="solicitante_id" id="solicitante_id" required>
+          <option value="">-- Seleccione un solicitante --</option>
+          {% for s in solicitantes %}
+            <option value="{{ s.id }}">{{ s.nombre }} ({{ s.curp }})</option>
+          {% empty %}
+            <option value="">No hay solicitantes registrados (regístrelos en /admin/)</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="tipo">Tipo de Pensión:</label>
+        <select name="tipo" id="tipo">
+          <option value="Vejez">Vejez (Cesantía en edad avanzada)</option>
+          <option value="Invalidez">Invalidez</option>
+          <option value="Sobrevivencia">Sobrevivencia (Viudez u Orfandad)</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="estado">Estado Inicial:</label>
+        <select name="estado" id="estado">
+          <option value="R">En revisión (Pasa a la cola)</option>
+          <option value="I">Iniciado</option>
+        </select>
+      </div>
+
+      <button type="submit">Ingresar Solicitud a Trámite</button>
+    </form>
+  </div>
+</body>
+</html>
+

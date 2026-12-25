@@ -1,52 +1,17 @@
 from decimal import Decimal
 from django.db import models
 from django.utils import timezone
-from django_mongodb_backend.models import EmbeddedModel
-from django_mongodb_backend.fields import EmbeddedModelField, EmbeddedModelArrayField
 
 
 # ==============================================================================
-# SUBDOCUMENTOS EMBEBIDOS (MongoDB NoSQL)
+# TABLAS DE DETALLE Y PASARELA DE PAGO (SQLite Relacional)
 # ==============================================================================
 
-class DetalleItem(EmbeddedModel):
+class PagoMercadoPago(models.Model):
     """
-    Subdocumento embebido: Composición inmutable dentro del documento Pedido.
-    Cuando el cliente compra una torta a $55.00 con notas específicas, ese precio
-    y sus notas de cocina quedan congelados dentro del pedido.
-    Futuros incrementos de precio no adulteran auditorías pasadas.
-    """
-    producto_id = models.CharField(max_length=100, verbose_name="ID Producto")
-    sku = models.CharField(max_length=50, verbose_name="SKU")
-    nombre_prod = models.CharField(max_length=200, verbose_name="Nombre del Producto")
-    precio_unitario = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Precio Unitario ($)")
-    cantidad = models.PositiveIntegerField(default=1, verbose_name="Cantidad")
-    subtotal = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Subtotal ($)")
-    area_despacho = models.CharField(
-        max_length=30,
-        default='Mostrador',
-        verbose_name="Área de Despacho (Cocina / Mostrador)"
-    )
-    notas = models.CharField(
-        max_length=255,
-        blank=True,
-        verbose_name="Notas / Especificaciones (ej. 'Bien dorada, con rajas')"
-    )
-
-    class Meta:
-        app_label = 'miapp'
-        verbose_name = "Detalle de Ítem Embebido"
-        verbose_name_plural = "Detalles de Ítems"
-
-    def __str__(self):
-        nota_str = f" [{self.notas}]" if self.notas else ""
-        return f"{self.cantidad}x {self.nombre_prod} (${self.precio_unitario}){nota_str}"
-
-
-class PagoMercadoPago(EmbeddedModel):
-    """
-    Subdocumento embebido: Registro transaccional de Mercado Pago.
-    Permite cobro mediante Saldo Mercado Pago, SPEI, QR y Tarjetas bancarias.
+    Tabla: 'order_payments'
+    Registro transaccional de Mercado Pago y cobros de mostrador.
+    Permite cobro mediante Saldo Mercado Pago, SPEI, QR, Tarjetas bancarias y Efectivo.
     Automatización Zero-Touch: Al confirmarse el webhook, se marca como APPROVED.
     """
     METODOS_PAGO = [
@@ -71,20 +36,65 @@ class PagoMercadoPago(EmbeddedModel):
 
     class Meta:
         app_label = 'miapp'
+        db_table = 'order_payments'
         verbose_name = "Pago Mercado Pago"
-        verbose_name_plural = "Pagos Mercado Pago"
+        verbose_name_plural = "order_payments (Pagos Mercado Pago)"
 
     def __str__(self):
         return f"{self.mp_payment_id} ({self.metodo_pago}) - ${self.monto} [{self.estatus}]"
 
 
+class DetalleItem(models.Model):
+    """
+    Tabla: 'order_items'
+    Detalle de ítems asociados a un Pedido (Relación 1 a N con Pedido).
+    Cuando el cliente compra una torta a $58.00 con notas específicas, ese precio
+    y sus notas de cocina quedan congelados en la fila del detalle.
+    Futuros incrementos de precio no adulteran auditorías pasadas.
+    """
+    pedido = models.ForeignKey(
+        'Pedido',
+        on_delete=models.CASCADE,
+        related_name='detalles',
+        null=True,
+        blank=True,
+        verbose_name="Pedido Asociado"
+    )
+    producto_id = models.CharField(max_length=100, verbose_name="ID Producto")
+    sku = models.CharField(max_length=50, verbose_name="SKU")
+    nombre_prod = models.CharField(max_length=200, verbose_name="Nombre del Producto")
+    precio_unitario = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Precio Unitario ($)")
+    cantidad = models.PositiveIntegerField(default=1, verbose_name="Cantidad")
+    subtotal = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Subtotal ($)")
+    area_despacho = models.CharField(
+        max_length=30,
+        default='Mostrador',
+        verbose_name="Área de Despacho (Cocina / Mostrador)"
+    )
+    notas = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name="Notas / Especificaciones (ej. 'Bien dorada, con rajas')"
+    )
+
+    class Meta:
+        app_label = 'miapp'
+        db_table = 'order_items'
+        verbose_name = "Detalle de Ítem de Pedido"
+        verbose_name_plural = "order_items (Detalles de Ítems)"
+
+    def __str__(self):
+        nota_str = f" [{self.notas}]" if self.notas else ""
+        return f"{self.cantidad}x {self.nombre_prod} (${self.precio_unitario}){nota_str}"
+
+
 # ==============================================================================
-# COLECCIONES PRINCIPALES (MongoDB - Base de Datos 'cafeteria')
+# TABLAS PRINCIPALES (SQLite Relacional - Base de Datos 'db.sqlite3')
 # ==============================================================================
 
 class Usuario(models.Model):
     """
-    Colección: 'users'
+    Tabla: 'users'
     Almacena credenciales, matrícula URC, teléfono, correo institucional y rol asignado.
     Soporta herencia lógica de actores: Cliente, Cajero y Administrador.
     """
@@ -140,7 +150,7 @@ class Usuario(models.Model):
 
 class Categoria(models.Model):
     """
-    Colección: 'categories'
+    Tabla: 'categories'
     Agrupa productos (Tortas, Bebidas, Dulces, Café) y define el área de despacho:
     - 'Cocina': Plancha, chilaquiles, café expresso caliente (KDS).
     - 'Mostrador': Grab & Go de despacho inmediato en menos de 30 segundos.
@@ -168,7 +178,7 @@ class Categoria(models.Model):
 
 class Producto(models.Model):
     """
-    Colección: 'products'
+    Tabla: 'products'
     Catálogo maestro: SKU, nombre, descripción, precio de venta, tiempos estimados
     y opciones personalizables.
     """
@@ -212,7 +222,7 @@ class Producto(models.Model):
 
 class Inventario(models.Model):
     """
-    Colección: 'inventory'
+    Tabla: 'inventory'
     Existencias físicas, stock mínimo de alerta y fechas de reabastecimiento.
     REGLA DE SEGURIDAD RBAC: Solo el Administrador General puede visualizar y reabastecer.
     Bloqueado deliberadamente a cajeros y clientes en UI y API para evitar alteraciones.
@@ -250,11 +260,30 @@ class Inventario(models.Model):
         return f"Stock de {self.producto.nombre}: {self.stock_actual} uds (Mínimo: {self.alerta_min})"
 
 
+class PedidoManager(models.Manager):
+    """
+    Manager personalizado para soportar creación de Pedido junto con sus filas
+    relacionales en 'order_items' (DetalleItem) y 'order_payments' (PagoMercadoPago).
+    """
+    def create(self, **kwargs):
+        items_list = kwargs.pop('items', None)
+        pago_obj = kwargs.get('pago', None)
+        if pago_obj is not None and getattr(pago_obj, 'pk', None) is None:
+            pago_obj.save()
+            kwargs['pago'] = pago_obj
+        pedido = super().create(**kwargs)
+        if items_list:
+            for item in items_list:
+                item.pedido = pedido
+                item.save()
+        return pedido
+
+
 class Pedido(models.Model):
     """
-    Colección: 'orders'
-    Transacción comercial con ítems y subtotales embebidos, estatus de preparación,
-    código PIN de entrega y trazabilidad en la máquina de estados.
+    Tabla: 'orders'
+    Transacción comercial vinculada a sus ítems ('order_items') y pago ('order_payments'),
+    estatus de preparación, código PIN de entrega y trazabilidad en la máquina de estados.
     Máquina de estados:
     PENDING_PAYMENT -> PAID -> IN_PREPARATION -> READY_FOR_PICKUP -> DELIVERED (o CANCELLED).
     """
@@ -280,9 +309,15 @@ class Pedido(models.Model):
     estado = models.CharField(max_length=30, choices=ESTADOS, default='PENDING_PAYMENT', verbose_name="Estado del Pedido")
     tipo_despacho = models.CharField(max_length=30, choices=TIPOS_DESPACHO, default='Grab & Go', verbose_name="Segregación de Comanda (Routing)")
     
-    # Subdocumentos embebidos (Composición inmutable de venta)
-    items = EmbeddedModelArrayField(DetalleItem, verbose_name="Ítems del Pedido (Instantánea Embebida)")
-    pago = EmbeddedModelField(PagoMercadoPago, null=True, blank=True, verbose_name="Detalle de Pago Mercado Pago")
+    # Relación 1 a 1 con tabla 'order_payments' (PagoMercadoPago)
+    pago = models.OneToOneField(
+        PagoMercadoPago,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pedido_asociado',
+        verbose_name="Detalle de Pago Mercado Pago"
+    )
 
     subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="Subtotal ($)")
     total = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="Total ($)")
@@ -293,10 +328,17 @@ class Pedido(models.Model):
     creado_en = models.DateTimeField(auto_now_add=True, verbose_name="Hora de Registro")
     actualizado_en = models.DateTimeField(auto_now=True, verbose_name="Última Actualización")
 
+    objects = PedidoManager()
+
     class Meta:
         db_table = 'orders'
         verbose_name = "Pedido de Cafetería"
         verbose_name_plural = "orders (Pedidos y Comandas)"
+
+    @property
+    def items(self):
+        """Retorna los ítems del pedido desde la tabla relacional 'order_items'."""
+        return self.detalles.all()
 
     def determinar_tipo_despacho(self):
         """Analiza los ítems para la Segregación Inteligente de Comandas (Routing)."""
@@ -321,7 +363,7 @@ class Pedido(models.Model):
 
 class TurnoCorte(models.Model):
     """
-    Colección: 'shifts' (Cortes Z)
+    Tabla: 'shifts' (Cortes Z)
     Registro de turnos de caja, fondo inicial en efectivo, acumulado digital Mercado Pago
     y procedimiento de ARQUEO CIEGO.
     El cajero no ve el acumulado en pantalla al momento de cerrar; ingresa manualmente
@@ -367,8 +409,8 @@ class TurnoCorte(models.Model):
         verbose_name_plural = "shifts (Cortes Z y Arqueos)"
 
     def calcular_metricas_actuales(self):
-        """Calcula ventas del turno actual desde la colección 'orders'."""
-        pedidos_turno = Pedido.objects.filter(
+        """Calcula ventas del turno actual desde la tabla 'orders'."""
+        pedidos_turno = Pedido.objects.select_related('pago').filter(
             creado_en__gte=self.fecha_apertura,
             estado__in=['PAID', 'IN_PREPARATION', 'READY_FOR_PICKUP', 'DELIVERED']
         )

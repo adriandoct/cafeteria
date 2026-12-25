@@ -12,7 +12,7 @@ from miapp.models import (
 )
 
 def poblar():
-    print("Iniciando carga de datos maestros para Café URC Express...")
+    print("Iniciando carga de datos maestros en SQLite (db.sqlite3) para Café URC Express...")
 
     # 1. Crear o actualizar Usuarios y Cuentas de Auth
     usuarios_data = [
@@ -187,7 +187,7 @@ def poblar():
 
     # Comanda 1: Grab & Go pagada con Mercado Pago en Mostrador Express
     if not Pedido.objects.filter(order_number='#URC-101').exists():
-        p1 = Pedido.objects.create(
+        Pedido.objects.create(
             order_number='#URC-101',
             cliente=usuarios_obj['estudiante'],
             cliente_nombre='Valeria Gómez (Estudiante)',
@@ -232,7 +232,7 @@ def poblar():
 
     # Comanda 2: Cocina Caliente en preparación
     if not Pedido.objects.filter(order_number='#URC-102').exists():
-        p2 = Pedido.objects.create(
+        Pedido.objects.create(
             order_number='#URC-102',
             cliente=usuarios_obj['docente'],
             cliente_nombre='Dr. Roberto Morales (Docente)',
@@ -277,7 +277,7 @@ def poblar():
 
     # Comanda 3: Cobro en mostrador caja
     if not Pedido.objects.filter(order_number='#URC-103').exists():
-        p3 = Pedido.objects.create(
+        Pedido.objects.create(
             order_number='#URC-103',
             cliente=None,
             cliente_nombre='Alumno Mostrador',
@@ -311,7 +311,7 @@ def poblar():
         )
         print(" -> Pedido muestra creado: #URC-103 (Cobro en Caja)")
 
-    print("\n¡Base de datos 'cafeteria' en MongoDB poblada exitosamente!")
+    print("\n¡Base de datos SQLite ('db.sqlite3') poblada exitosamente con todas las tablas!")
 
 if __name__ == '__main__':
     poblar()

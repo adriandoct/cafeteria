@@ -6,7 +6,9 @@ from .models import (
     Producto,
     Inventario,
     Pedido,
-    TurnoCorte
+    TurnoCorte,
+    DetalleItem,
+    PagoMercadoPago,
 )
 
 
@@ -105,12 +107,18 @@ class InventarioAdmin(admin.ModelAdmin):
         return super().has_view_permission(request, obj)
 
 
+class DetalleItemInline(admin.TabularInline):
+    model = DetalleItem
+    extra = 0
+
+
 @admin.register(Pedido)
 class PedidoAdmin(admin.ModelAdmin):
     list_display = ('order_number', 'cliente_nombre', 'codigo_pin', 'tipo_despacho', 'total', 'estado_badge', 'origen', 'creado_en')
     search_fields = ('order_number', 'cliente_nombre', 'codigo_pin')
     list_filter = ('estado', 'tipo_despacho', 'origen', 'creado_en')
     ordering = ('-creado_en',)
+    inlines = [DetalleItemInline]
 
     def estado_badge(self, obj):
         colores = {
@@ -126,6 +134,20 @@ class PedidoAdmin(admin.ModelAdmin):
             f'<span style="background:{color}; color:#fff; padding:3px 8px; border-radius:6px; font-weight:bold;">{obj.get_estado_display()}</span>'
         )
     estado_badge.short_description = "Estado de Comanda"
+
+
+@admin.register(DetalleItem)
+class DetalleItemAdmin(admin.ModelAdmin):
+    list_display = ('pedido', 'sku', 'nombre_prod', 'cantidad', 'precio_unitario', 'subtotal', 'area_despacho', 'notas')
+    search_fields = ('sku', 'nombre_prod', 'pedido__order_number')
+    list_filter = ('area_despacho',)
+
+
+@admin.register(PagoMercadoPago)
+class PagoMercadoPagoAdmin(admin.ModelAdmin):
+    list_display = ('mp_payment_id', 'metodo_pago', 'estatus', 'monto', 'fecha_pago')
+    search_fields = ('mp_payment_id',)
+    list_filter = ('metodo_pago', 'estatus')
 
 
 @admin.register(TurnoCorte)
